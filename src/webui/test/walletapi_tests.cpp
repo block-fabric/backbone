@@ -8,6 +8,7 @@
 #include <interfaces/wallet.h>
 #include <key_io.h>
 #include <node/context.h>
+#include <psbt.h>
 #include <rpc/server.h>
 #include <txmempool.h>
 #include <script/descriptor.h>
@@ -545,6 +546,12 @@ BOOST_AUTO_TEST_CASE(psbt_round_trip)
     // Create unsigned: a PSBT instead of a transaction.
     UniValue prepared{Call("wallet.send.prepare", Obj({{"wallet", "signer"}, {"recipients", List({Recipient(dest, COIN)})}, {"feeRate", 1000}}))};
     const std::string psbt{Call("wallet.send.psbt", Obj({{"wallet", "signer"}, {"token", prepared["token"]}}))["psbt"].get_str()};
+    // A draft is a version 0 PSBT, as Bitcoin Core's GUI makes it (bitcoin/bitcoin#36539).
+    {
+        const auto decoded{DecodeBase64PSBT(psbt)};
+        BOOST_REQUIRE(decoded);
+        BOOST_CHECK_EQUAL(decoded->GetVersion(), 0U);
+    }
 
     // Loaded again, from the clipboard (base64) and from a file (binary bytes).
     BOOST_CHECK_EQUAL(Call("psbt.decode", Obj({{"base64", " " + psbt + "\n"}}))["psbt"].get_str(), psbt);

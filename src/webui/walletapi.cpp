@@ -1539,7 +1539,9 @@ WalletApi::WalletApi(NodeFn node, FileFn may_use_file, guard::AskFn ask) : m_nod
     Add("wallet.bump.psbt", [get_wallet, take_bump](const UniValue& params) {
         auto bump{take_bump(params, true)};
         auto w{get_wallet(params)};
-        PartiallySignedTransaction psbtx{bump->mtx};
+        // Version 0, as Bitcoin Core's GUI drafts it (bitcoin/bitcoin#36539): PSBTv2 is of no use here, and tools
+        // without BIP370 could not read it.
+        PartiallySignedTransaction psbtx{bump->mtx, /*version=*/0};
         bool complete{false};
         const auto err{w->fillPSBT({.sign = false, .bip32_derivs = true}, nullptr, psbtx, complete)};
         if (err || complete) throw HostError("Can't draft transaction.");
@@ -2227,7 +2229,8 @@ WalletApi::WalletApi(NodeFn node, FileFn may_use_file, guard::AskFn ask) : m_nod
             CMutableTransaction mtx{*tx};
             if (w->hasExternalSigner()) {
                 // SendCoinsDialog::signWithExternalSigner: fill without signing first, then sign on the device.
-                PartiallySignedTransaction psbtx{mtx};
+                // Version 2, as Bitcoin Core's GUI (bitcoin/bitcoin#36539): the signer software must support BIP370.
+                PartiallySignedTransaction psbtx{mtx, /*version=*/2};
                 bool complete{false};
                 if (w->fillPSBT({.sign = false, .bip32_derivs = true}, nullptr, psbtx, complete)) throw HostError("Transaction creation failed!");
                 std::optional<common::PSBTError> err;
@@ -2277,7 +2280,8 @@ WalletApi::WalletApi(NodeFn node, FileFn may_use_file, guard::AskFn ask) : m_nod
         auto prepared{take_prepared(params, true)};
         auto w{get_wallet(params)};
         CMutableTransaction mtx{*prepared->tx};
-        PartiallySignedTransaction psbtx{mtx};
+        // Version 0, as Bitcoin Core's GUI drafts it (bitcoin/bitcoin#36539).
+        PartiallySignedTransaction psbtx{mtx, /*version=*/0};
         bool complete{false};
         // Fill without signing.
         const auto err{w->fillPSBT({.sign = false, .bip32_derivs = true}, nullptr, psbtx, complete)};
