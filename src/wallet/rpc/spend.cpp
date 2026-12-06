@@ -567,6 +567,14 @@ RPCMethod createsidechaindeposit()
     };
 }
 
+/**
+ * Held by createbmmrequest from choosing its coins to the request being in the wallet (or abandoned): a bid made at the
+ * same time, for another sidechain, chooses its coins with this one's already spent (the enforcer's a89b77f, "Record
+ * BMM bids in the wallet before broadcasting"). Without it both could take the same coin, and the second, as a
+ * replacement of the first, would drop the first sidechain's bid from the mempool.
+ */
+static GlobalMutex g_bmm_request_mutex;
+
 RPCMethod createbmmrequest()
 {
     return RPCMethod{
@@ -606,6 +614,8 @@ RPCMethod createbmmrequest()
 
     EnsureWalletIsUnlocked(*pwallet);
 
+    // One bid at a time, from the mempool's request read below to this one committed (or abandoned).
+    LOCK(g_bmm_request_mutex);
     const auto height{pwallet->chain().getHeight()};
     if (!height) throw JSONRPCError(RPC_WALLET_ERROR, "No chain tip");
     drivechain::BmmRequest bmm_request;

@@ -7,7 +7,8 @@
 - createbmmrequest: a request already in the mempool for the same sidechain block is returned as
   it is; one outbid only once the mempool refused it says so; a wallet whose only coins are the
   change of a request pays the next one with it; a wallet outbids its own request with the coins
-  that request spends, but not one whose change pays for its requests for other sidechains.
+  that request spends, but not one whose change pays for its requests for other sidechains; bids
+  made at the same time for other sidechains do not take the same coin (the enforcer's a89b77f).
 - A chain of requests a block makes stale is abandoned, also after a crash with mempool.dat; so is a
   chain of deposits another deposit replaces, and (with -walletbroadcast=0) a deposit kept unsent
   once another deposit takes its treasury input.
@@ -17,10 +18,12 @@
 - A miner state file that cannot be read is reset at startup, with a warning.
 """
 from decimal import Decimal
+import threading
 
 from test_framework.messages import COIN, COutPoint, CTransaction, CTxIn, CTxOut
 from test_framework.script import CScript, OP_RETURN
 from test_framework.address import ADDRESS_RCHN1_UNSPENDABLE, address_to_scriptpubkey
+from test_framework.authproxy import AuthServiceProxy
 from test_framework.test_framework import BitcoinTestFramework
 from test_framework.util import assert_equal, assert_greater_than, assert_raises_rpc_error
 
@@ -68,6 +71,7 @@ class DrivechainWalletTest(BitcoinTestFramework):
         self.test_bmm_request_outbid()
         self.test_bmm_request_from_change()
         self.test_bmm_request_single_coin()
+        self.test_bmm_request_concurrent()
         self.test_deposit_cannot_sign()
         self.test_deposit_refused()
         self.test_deposit_after_unconfirmed()
@@ -151,6 +155,44 @@ class DrivechainWalletTest(BitcoinTestFramework):
         assert_equal(node.getrawmempool(), [third["txid"]])
         self.generate(node, 1)
         assert_equal(wallet.getbalance(), Decimal(1))
+        wallet.unloadwallet()
+
+    def test_bmm_request_concurrent(self):
+        self.log.info("Bids made at the same time for two sidechains, from a wallet with one coin: both go in, the second paid from the first's change")
+        node = self.nodes[0]
+        node.createwallet("concurrent")
+        wallet = node.get_wallet_rpc("concurrent")
+        for n in range(5):
+            node.get_wallet_rpc(self.default_wallet_name).sendtoaddress(wallet.getnewaddress(), 1)
+            self.generate(node, 1)
+            assert_equal(len(wallet.listunspent()), 1)
+            barrier = threading.Barrier(2)
+            results = {}
+
+            def bid(slot):
+                # A connection of its own per thread: the framework's is not shared across threads.
+                proxy = AuthServiceProxy(f"{node.url}/wallet/concurrent", timeout=60)
+                barrier.wait()
+                try:
+                    results[slot] = proxy.createbmmrequest(slot, f"{slot:02x}{n:02x}" * 16, Decimal("0.0001"))
+                except Exception as e:
+                    results[slot] = e
+
+            threads = [threading.Thread(target=bid, args=(slot,)) for slot in (1, 2)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+            for slot in (1, 2):
+                assert isinstance(results[slot], dict), f"bid for sidechain {slot}: {results[slot]}"
+            txids = {results[1]["txid"], results[2]["txid"]}
+            assert_equal(set(node.getrawmempool()), txids)
+            # No coin spent twice: one of them spends the other's change.
+            spent = [(vin["txid"], vin["vout"]) for txid in txids for vin in node.getrawtransaction(txid, True)["vin"]]
+            assert_equal(len(spent), len(set(spent)))
+            assert any(prev in txids for prev, _ in spent)
+            self.generate(node, 1)
+            assert_equal(node.getrawmempool(), [])
         wallet.unloadwallet()
 
     def test_deposit_cannot_sign(self):
