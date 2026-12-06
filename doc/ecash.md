@@ -98,8 +98,9 @@ semantics against the enforcer's code, defaults and security: [ecash-grpc.md](ec
 **The bip300301_enforcer against backboned.** The enforcer's mainnet branch (`2026-10-12-mainnet`) can also run
 with backboned as its node. It reads the network from the user agent (above: eCash) and the difficulty from the
 node (`getmininginfo`'s `next.target` for the templates it serves; it checks no proof of work itself), so the
-dampened retarget of eCash (v1.1.0 on) comes from backboned. Its version check accepts Bitcoin Core 29 to 31 only;
-backboned reports 32 (`version` 320000), so start it with `--bitcoin-core-expected-version=32`. It follows the node
+dampened retarget of eCash (v1.1.0 on) comes from backboned. backboned reports Bitcoin Core 32 (`version`
+320000): the enforcer's v1.0.1 and master (`a5205cf` on) accept 30 to 32; its mainnet branch and v1.0.0 accept 29 to 31
+only, so start those with `--bitcoin-core-expected-version=32`. It follows the node
 through ZMQ, so backboned must be built with ZMQ and started with `-zmqpubsequence=<address>` (and `-txindex` for
 the enforcer's wallet). Tested against `a8b3dcd` on ecash, ecashbeta (`--fork=ecash-betanet`; without `--fork` it
 runs as Bitcoin, as against eCash's betanet client) and `-regtest -ecashregtest=ecash` (it follows the blocks, its
