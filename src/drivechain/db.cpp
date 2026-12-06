@@ -413,19 +413,25 @@ std::vector<Deposit> Database::ListBlockDeposits(SidechainId slot, int height, c
     return deposits;
 }
 
-uint64_t Database::CountDeposits(SidechainId slot, int height, const std::function<bool(const uint256&)>& in_chain) const
+Database::DepositCounts Database::CountDeposits(SidechainId slot, int height, const std::function<bool(const uint256&)>& in_chain) const
 {
-    uint64_t count{0};
+    DepositCounts counts;
     const std::unique_ptr<CDBIterator> it{m_db.NewIterator()};
     for (it->Seek(DepositKey{slot, 0, uint256{}, 0}); it->Valid(); it->Next()) {
         DepositKey key;
         if (!it->GetKey(key) || key.slot != slot || key.height >= static_cast<uint32_t>(std::max(height, 0))) break;
         if (!in_chain(key.block_hash)) continue;
-        // The changes that made the Ctip: not a deposit left for its block to consolidate (aggregated deposits).
         Deposit deposit;
-        if (!it->GetValue(deposit) || deposit.ctip) ++count;
+        if (!it->GetValue(deposit)) {
+            ++counts.treasury_utxos;
+            continue;
+        }
+        // The changes that made the Ctip: not a deposit left for its block to consolidate (aggregated deposits).
+        if (deposit.ctip) ++counts.treasury_utxos;
+        // Every deposit, whether it made the Ctip or not: not a withdrawal, nor a consolidation.
+        if (deposit.IsDeposit()) ++counts.deposits;
     }
-    return count;
+    return counts;
 }
 
 std::optional<Activation> Database::ReadActivation(SidechainId slot, const uint256& block_hash) const

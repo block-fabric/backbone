@@ -177,9 +177,11 @@ betanet; the enforcer's `64256fc`, `fill_ctips`, `handle_m5_m6`, `finalize_conne
   the amount it added (getsidechainevents, listsidechaindeposits, gRPC `GetBlockInfo`/`SubscribeEvents`
   deposit events); `total` is what the escrow holds after it, the deposits waiting to be consolidated
   included. The consolidation is no event and is not listed (the explorer shows it); it makes the Ctip that
-  getsidechain and gRPC `GetCtip` show. The gRPC sequence numbers are the enforcer's: the treasury UTXOs
-  before the event, which a deposit left unconsolidated does not count and a consolidation does
-  (`Deposit::ctip` in the index). Sidechains credit deposits as before: nothing changes for them.
+  getsidechain and gRPC `GetCtip` show. The gRPC sequence numbers are the enforcer's (master as of `47d8cb5`):
+  for the Ctip and a withdrawal, the treasury UTXOs before it, which a deposit left unconsolidated does not count
+  and a consolidation does (`Deposit::ctip` in the index); for a deposit, the deposits of its sidechain before it
+  (the enforcer's deposit index; up to Backbone 0.2.7 a deposit had the treasury UTXO count, which two deposits of
+  one block shared). Sidechains credit deposits as before: nothing changes for them.
 - **Text of the chain** is any bytes: consensus takes any deposit destination, and any title and description in a
   proposal (M1). Over JSON-RPC, getsidechainevents and listsidechaindeposits give each destination in hex
   (`destinationhex`, exact) and as text (`destination`); a destination that is not valid UTF-8 is given with each

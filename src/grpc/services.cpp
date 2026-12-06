@@ -483,8 +483,10 @@ std::optional<Message> MakeBlockInfo(const pb::Pool& pool, ChainstateManager& ch
     for (const uint256& h : before) {
         if (!after.contains(h) && !paid.contains(h)) add_bundle_event(h).Mutable("failed");
     }
-    // Sequence numbers: the treasury UTXOs of the slot before (lib/validator/dbs/mod.rs:110-145), on this block's chain.
-    uint64_t sequence{0};
+    // Sequence numbers (the enforcer's master as of 47d8cb5), on this block's chain: a withdrawal's is the treasury UTXOs of
+    // the slot before it (put_treasury_utxo, lib/validator/dbs/mod.rs); a deposit's, the deposits of the slot before it
+    // (next_deposit_sequence_number), so that the deposits a block consolidates have numbers of their own.
+    drivechain::Database::DepositCounts sequence;
     if (!deposits.empty()) {
         sequence = db.CountDeposits(slot, block.nHeight, [&](const uint256& h) {
             const CBlockIndex* p{chainman.m_blockman.LookupBlockIndex(h)};
@@ -492,21 +494,23 @@ std::optional<Message> MakeBlockInfo(const pb::Pool& pool, ChainstateManager& ch
         });
     }
     for (const drivechain::Deposit& d : deposits) {
-        // The sequence number of an event is the enforcer's treasury UTXO count before it, which the changes that made
-        // the Ctip count (a deposit left for the block to consolidate does not, the consolidation does).
-        const uint64_t event_sequence{sequence};
-        if (d.ctip) ++sequence;
+        // The treasury UTXO count counts the changes that made the Ctip (a deposit left for the block to consolidate
+        // does not, the consolidation does); the deposit index, every deposit (not the consolidation).
+        const uint64_t treasury_sequence{sequence.treasury_utxos};
+        const uint64_t deposit_sequence{sequence.deposits};
+        if (d.ctip) ++sequence.treasury_utxos;
+        if (d.IsDeposit()) ++sequence.deposits;
         // A consolidation of aggregated deposits is no event (the enforcer reports none: an empty Deposits).
         if (d.IsConsolidation()) continue;
         if (!d.bundle.IsNull()) {
             Message& succeeded{add_bundle_event(d.bundle).Mutable("succeeded")};
-            SetU64(succeeded, "sequence_number", event_sequence);
+            SetU64(succeeded, "sequence_number", treasury_sequence);
             DataStream ds;
             ds << TX_WITH_WITNESS(*d.tx);
             SetHex(succeeded, "transaction", HexStr(ds));
         } else {
             Message& deposit{info.Add("events").Mutable("deposit")};
-            SetU64(deposit, "sequence_number", event_sequence);
+            SetU64(deposit, "sequence_number", deposit_sequence);
             Message& outpoint{deposit.Mutable("outpoint")};
             SetHex(outpoint, "txid", d.tx->GetHash().GetHex());
             SetU32(outpoint, "vout", d.burn_index);
@@ -1042,7 +1046,7 @@ void ServicesImpl::RegisterValidator(Server& server)
             const uint64_t count{ctx.Chainman().m_blockman.m_drivechain_db->CountDeposits(*slot, chain.Height() + 1, [&](const uint256& h) {
                 const CBlockIndex* p{Lookup(ctx, h)};
                 return p && chain.Contains(*p);
-            })};
+            }).treasury_utxos};
             Message& ctip{resp.Mutable("ctip")};
             SetHex(ctip, "txid", s->ctip.outpoint.hash.GetHex());
             ctip.SetUInt("vout", s->ctip.outpoint.n);

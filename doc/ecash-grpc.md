@@ -109,8 +109,11 @@ CryptoService (bitwindowd probes Ripemd160): Ripemd160, HmacSha512, Secp256k1Sec
     `task/mod.rs:612-649`), then per transaction in block order deposits (sequence number, treasury outpoint,
     address = the OP_RETURN data, value = what the deposit added) and payouts (Succeeded: sequence number,
     the M6 consensus-serialized);
-  - sequence numbers: the escrow changes of the slot before (the enforcer's treasury UTXO count,
-    `dbs/mod.rs:110-145`), counted on the block's own chain (also for a stale block).
+  - sequence numbers (the enforcer's master as of `47d8cb5`), counted on the block's own chain (also for a stale
+    block): a payout's is the escrow changes of the slot before it that made its Ctip (the enforcer's treasury UTXO
+    count, `put_treasury_utxo`); a deposit's is the deposits of the slot before it, from 0 (its deposit index,
+    `next_deposit_sequence_number`), so that two deposits a block consolidates have numbers of their own (before
+    `47d8cb5`, and in Backbone up to 0.2.7, a deposit had the treasury UTXO count too).
 - **Events**: from the validation interface, after the subscription (queued callbacks are drained first);
   nothing is sent on subscribing (Thunder's, truthcoin's and coinshift's handshake GetChainTip, SubscribeEvents,
   GetChainTip needs that); a reorg is DisconnectBlock for each block taken back, newest first, then ConnectBlock

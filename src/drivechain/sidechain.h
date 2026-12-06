@@ -228,6 +228,11 @@ struct Deposit {
      * well (consensus takes any destination on the eCash networks): the bundle tells them apart.
      */
     bool IsWithdrawal() const { return !bundle.IsNull(); }
+    /**
+     * A deposit (M5): it added coins to the escrow. What the enforcer numbers as deposits (since 47d8cb5, its deposit
+     * index: `value_deposited > 0` in lib/validator/dbs/diff.rs); not a withdrawal, nor a consolidation.
+     */
+    bool IsDeposit() const { return !IsWithdrawal() && amount > 0; }
 
     template <typename Stream>
     void Serialize(Stream& s) const

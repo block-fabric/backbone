@@ -165,11 +165,17 @@ public:
                                                      const std::function<bool(const uint256&)>& in_active_chain) const;
     /** Escrow changes of a sidechain made by the block `block_hash` at `height`, in block order. */
     std::vector<Deposit> ListBlockDeposits(SidechainId slot, int height, const uint256& block_hash) const;
-    /**
-     * Number of escrow changes of a sidechain that made its Ctip (Deposit::ctip) in the blocks below `height` that
-     * `in_chain` accepts: the sequence number the enforcer gives the next one (its treasury UTXO count).
-     */
-    uint64_t CountDeposits(SidechainId slot, int height, const std::function<bool(const uint256&)>& in_chain) const;
+    /** What CountDeposits counts: the two sequence numbers of the enforcer's interface. */
+    struct DepositCounts {
+        //! Escrow changes that made the Ctip (Deposit::ctip): the enforcer's treasury UTXO count, the sequence number
+        //! of the next withdrawal (Succeeded) and, less one, of the Ctip (GetCtip).
+        uint64_t treasury_utxos{0};
+        //! Deposits (Deposit::IsDeposit): the enforcer's deposit index (47d8cb5), the sequence number of the next
+        //! deposit event.
+        uint64_t deposits{0};
+    };
+    /** The escrow changes of a sidechain in the blocks below `height` that `in_chain` accepts, counted. */
+    DepositCounts CountDeposits(SidechainId slot, int height, const std::function<bool(const uint256&)>& in_chain) const;
     /** How the sidechain in `slot` was activated by the block `block_hash`; nullopt if not recorded. */
     std::optional<Activation> ReadActivation(SidechainId slot, const uint256& block_hash) const;
 

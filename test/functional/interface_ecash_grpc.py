@@ -444,13 +444,17 @@ class EcashGrpcTest(BitcoinTestFramework):
         self.check_event(a)
         b = self.mine()[0]
         self.check_event(b)
+        # A deposit's sequence number is the deposits of the slot before it (the enforcer's deposit index, 47d8cb5:
+        # next_deposit_sequence_number): two before it. The Ctip's is the treasury UTXOs before it (put_treasury_utxo):
+        # the first deposit, the consolidation of the second, the withdrawal, and now this block's consolidation.
         seq = self.events(a)[0]['deposit']['sequence_number']
-        assert_equal(self.grpc.unary(V + 'GetCtip', {'sidechain_number': u32(SLOT)})['ctip']['sequence_number'], seq['value'])
+        assert_equal(seq, u32(2))
+        assert_equal(self.grpc.unary(V + 'GetCtip', {'sidechain_number': u32(SLOT)})['ctip']['sequence_number'], 3)
         node.invalidateblock(a)
         for gone in (b, a):
             assert_equal(self.stream.next(), {'event': {'disconnect_block': {'block_hash': rh(gone)}}})
         # The treasury is as before the deposit; the stale block keeps its info (the enforcer keeps it, by hash).
-        assert_equal(self.grpc.unary(V + 'GetCtip', {'sidechain_number': u32(SLOT)})['ctip']['sequence_number'], seq['value'] - 1)
+        assert_equal(self.grpc.unary(V + 'GetCtip', {'sidechain_number': u32(SLOT)})['ctip']['sequence_number'], 2)
         assert_equal(self.events(a)[0]['deposit']['sequence_number'], seq)
         # The deposit is mined again on the new branch, with the same sequence number.
         assert txid in node.getrawmempool()
@@ -460,6 +464,17 @@ class EcashGrpcTest(BitcoinTestFramework):
             self.check_event(block)
         assert_equal(self.events(new[0])[0]['deposit']['outpoint']['txid'], rh(txid))
         assert_equal(self.events(new[0])[0]['deposit']['sequence_number'], seq)
+
+        self.log.info('Two deposits in one block: a sequence number each (the enforcer\'s 47d8cb5; before, both had the treasury UTXO count)')
+        txids = [unhex(self.grpc.unary(W + 'CreateDepositTransaction', {'sidechain_id': u32(SLOT), 'address': {'value': f'two{i}'},
+                                                                      'value_sats': u32(COIN // 20), 'fee_sats': u32(1000)})['txid']) for i in range(2)]
+        both = self.mine()[0]
+        self.check_event(both)
+        events = self.events(both)
+        assert_equal(sorted(unhex(e['deposit']['outpoint']['txid']) for e in events), sorted(txids))
+        assert_equal(sorted(e['deposit']['sequence_number']['value'] for e in events), [3, 4])
+        # Each left an output of its own, which the block consolidated: one more treasury UTXO.
+        assert_equal(self.grpc.unary(V + 'GetCtip', {'sidechain_number': u32(SLOT)})['ctip']['sequence_number'], 4)
         self.stream.close()
 
     def test_connect_protocol(self):
