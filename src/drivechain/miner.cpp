@@ -7,6 +7,7 @@
 #include <consensus/consensus.h>
 #include <logging.h>
 #include <primitives/block.h>
+#include <random.h>
 #include <streams.h>
 #include <util/fs_helpers.h>
 
@@ -648,20 +649,17 @@ BlockAdditions MinerState::CreateBlockAdditions(const SidechainDB& scdb, const C
     std::optional<CScript> vote_script;
     if (any_vote) vote_script = VoteScript(MakeVoteMessage(votes));
 
-    // M3: bundles this node knows about and the chain does not; from single_m1_m3_height, one in all (the lowest slot first).
-    std::set<SidechainId> proposed_slots;
-    const bool single_m3{params.SingleM1M3(rules_height)};
-    for (const auto& [slot, hash] : GetBundles()) {
+    // M3: bundles this node knows about and the chain does not; from single_m1_m3_height, one in all.
+    const auto proposable{[&](SidechainId slot, const uint256& hash) {
         const Slot* state{scdb.GetSlot(slot)};
-        if (!state || proposed_slots.contains(slot)) continue;
-        if (single_m3 && !proposed_slots.empty()) break;
+        if (!state) return false;
         // Only the bundle the sidechain node vouches for, if it said: one handed before is one its
         // chain gave up.
-        if (const auto vouched{Vouched(slot)}; vouched && *vouched != hash) continue;
-        if (scdb.IsClosed(slot, hash) || WasClosed(slot, hash)) continue;
-        if (std::any_of(state->bundles.begin(), state->bundles.end(), [&](const Bundle& b) { return b.hash == hash; })) continue;
+        if (const auto vouched{Vouched(slot)}; vouched && *vouched != hash) return false;
+        if (scdb.IsClosed(slot, hash) || WasClosed(slot, hash)) return false;
+        if (std::any_of(state->bundles.begin(), state->bundles.end(), [&](const Bundle& b) { return b.hash == hash; })) return false;
         // Enforcer's rules: no queue cap in consensus, nor a bundle pushed out; as policy, no bundle to a full queue.
-        if (enforcer && state->bundles.size() >= params.max_pending_bundles) continue;
+        if (enforcer && state->bundles.size() >= params.max_pending_bundles) return false;
         if (state->bundles.size() >= params.max_pending_bundles) {
             // The block's votes count before its new bundles: the queue makes room only if its
             // weakest bundle is still weak enough after this node's own vote.
@@ -676,10 +674,48 @@ BlockAdditions MinerState::CreateBlockAdditions(const SidechainDB& scdb, const C
                 }
             }
             const auto weakest{SidechainDB::WeakestBundle(after_votes)};
-            if (weakest == after_votes.end() || weakest->score > NEW_BUNDLE_SCORE) continue;
+            if (weakest == after_votes.end() || weakest->score > NEW_BUNDLE_SCORE) return false;
         }
-        add_message(BundleScript(slot, hash));
-        proposed_slots.insert(slot);
+        return true;
+    }};
+    const std::vector<std::pair<SidechainId, uint256>> handed{GetBundles()};
+    if (!params.SingleM1M3(rules_height)) {
+        // One per slot.
+        std::set<SidechainId> proposed_slots;
+        for (const auto& [slot, hash] : handed) {
+            if (proposed_slots.contains(slot) || !proposable(slot, hash)) continue;
+            add_message(BundleScript(slot, hash));
+            proposed_slots.insert(slot);
+        }
+    } else {
+        // One in all, as the enforcer's block producer chooses it (select_bundle_proposal, b0fe8f9): of the sidechain
+        // that has waited longest for a new proposal, since the proposal of its latest pending bundle of those
+        // handed to this node or, with none pending, since its activation; between those that waited as long, at
+        // random (no slot is preferred). Within a slot, the bundle the sidechain node vouches for (the newest it
+        // handed), as before.
+        std::map<SidechainId, uint256> first;
+        for (const auto& [slot, hash] : handed) {
+            if (!first.contains(slot) && proposable(slot, hash)) first.emplace(slot, hash);
+        }
+        std::vector<std::pair<SidechainId, uint256>> longest;
+        int32_t longest_since{std::numeric_limits<int32_t>::max()};
+        for (const auto& [slot, hash] : first) {
+            const Slot* state{scdb.GetSlot(slot)};
+            int32_t since{-1};
+            for (const Bundle& bundle : state->bundles) {
+                if (std::find(handed.begin(), handed.end(), std::make_pair(slot, bundle.hash)) != handed.end()) since = std::max(since, bundle.height);
+            }
+            if (since < 0) since = std::max(state->activation_height, 0);
+            if (since < longest_since) {
+                longest_since = since;
+                longest.clear();
+            }
+            if (since == longest_since) longest.emplace_back(slot, hash);
+        }
+        if (!longest.empty()) {
+            const auto& [slot, hash]{longest.size() == 1 ? longest.front() : longest[FastRandomContext{}.randrange(longest.size())]};
+            add_message(BundleScript(slot, hash));
+        }
     }
     if (vote_script) {
         if (enforcer) {

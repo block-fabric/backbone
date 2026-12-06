@@ -1591,7 +1591,9 @@ BOOST_AUTO_TEST_CASE(single_m1_m3_per_block)
     BOOST_CHECK(chain.scdb.GetProposal(5, MakeSidechain(5).GetHash()));
     BOOST_CHECK_EQUAL(chain.Score(1, uint256{0x31}), 1U);
 
-    // The block template proposes one bundle in all, the lowest slot first; the next one in the next block.
+    // The block template proposes one bundle in all, of the sidechain that waited longest (the enforcer's
+    // select_bundle_proposal, b0fe8f9): with none pending, since its activation (slot 1's was first); the next one in
+    // the next block.
     MinerState miner;
     std::string error;
     const CMutableTransaction b1{EnforcerChain::BlindBundle(COIN, 1000, 1)};
@@ -1612,6 +1614,22 @@ BOOST_AUTO_TEST_CASE(single_m1_m3_per_block)
     proposed = bundles_of();
     BOOST_REQUIRE_EQUAL(proposed.size(), 1U);
     BOOST_CHECK_EQUAL(proposed[0].first, 2U);
+    BOOST_REQUIRE(chain.Connect({BundleScript(proposed[0].first, proposed[0].second)}));
+    // Slot 1's node hands a new bundle, the only one to propose: proposed.
+    BOOST_REQUIRE(miner.AddBundle(1, EnforcerChain::BlindBundle(COIN, 1000, 5), error));
+    proposed = bundles_of();
+    BOOST_REQUIRE_EQUAL(proposed.size(), 1U);
+    BOOST_CHECK_EQUAL(proposed[0].first, 1U);
+    BOOST_REQUIRE(chain.Connect({BundleScript(proposed[0].first, proposed[0].second)}));
+    // Both hand a new one: slot 2 has waited longer (since its bundle's proposal, before slot 1's latest), so its
+    // bundle goes first, where the lowest slot first (up to Backbone 0.2.7) took slot 1's again.
+    BOOST_REQUIRE(miner.AddBundle(1, EnforcerChain::BlindBundle(COIN, 1000, 6), error));
+    const auto b7{miner.AddBundle(2, EnforcerChain::BlindBundle(COIN, 1000, 7), error)};
+    BOOST_REQUIRE(b7);
+    proposed = bundles_of();
+    BOOST_REQUIRE_EQUAL(proposed.size(), 1U);
+    BOOST_CHECK_EQUAL(proposed[0].first, 2U);
+    BOOST_CHECK(proposed[0].second == *b7);
 
     // Betanet's rules (17eb2ce): several of each, but not the same proposal twice.
     chain.params.single_m1_m3_height = Consensus::DrivechainParams::NEVER;

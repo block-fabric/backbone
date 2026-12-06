@@ -201,6 +201,11 @@ message is first in the coinbase; no bundle is upvoted or paid out that was paid
 pending when another bundle of its slot was paid out (single payout, paid-bundle memory); no bundle is
 proposed to a full queue (the pending cap); the vote message is in the canonical form. Idle and upvote expiry
 have no policy form beyond never upvoting what the sidechain node does not vouch for.
+Under one M1 and one M3 per block the template chooses as the enforcer's block producer (master as of `b0fe8f9`,
+`1e174d3`): the sidechain proposal received first (the order `createsidechainproposal` queued them); the bundle of
+the sidechain that has waited longest for a new proposal, since the proposal of its latest pending bundle of those
+handed to this node or, with none pending, since its activation, at random between those that waited as long (up
+to 0.2.7: the lowest slot first, which a sidechain handing a bundle every block could keep the others out with).
 A withdrawal (M6) from the mempool goes into the template only if its bundle still has the score once the
 block's own votes count and it is not out of time (`BlockAdditions::payable_bundles`; the enforcer's "keep
 unpayable mempool M6s out of served templates", `e08aae4`): the mempool checks withdrawals against the chain
