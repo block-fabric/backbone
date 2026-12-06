@@ -46,7 +46,8 @@ address, 67.68.165.91, which did not answer on 8533 then. 65.109.148.184:8533 an
 `/eCash Satoshi:31.1.0/` (at Bitcoin's height 973,326). With so few distinct nodes, a node that finds no
 peers can be given one: `-addnode=65.109.148.184:8533`. The drivechain rules of `ecash` are those of the
 **bip300301_enforcer's master as of `a2ce3fe`** (2026-10-28; `Fork::Ecash`, merged from `2026-10-12-mainnet`
-as `12834a5`): the fork height as activation height, OP_NOP8, the replay locktime 499,999,998, and eCash's own
+as `12834a5`; its validation unchanged through `da0f124`, 2026-11-24, whose deposit numbering, bid locking and block
+producer choices Backbone 0.2.8 follows): the fork height as activation height, OP_NOP8, the replay locktime 499,999,998, and eCash's own
 thresholds (`Thresholds::ECX_MAINNET`, `46d3ad9`): an unused slot activates with more than 1,815 acks in 2,016
 blocks; a bundle is paid with more than **6,048** votes and fails older than **12,096** blocks; a proposal
 that replaces the sidechain of a used slot is held to the same pair (more than 6,048 acks within 12,096
@@ -405,7 +406,9 @@ repository; the older eCash branches of our repositories are superseded and kept
 ## Follow-ups
 
 1. eCash main network: Backbone matches the enforcer's master as of `a2ce3fe` (eCash's thresholds 6,048/12,096,
-   aggregated deposits, one M1 and one M3 per block); watch it for later consensus changes. The fork-day
+   aggregated deposits, one M1 and one M3 per block), checked again against `da0f124` (2026-11-24: no consensus
+   change), and eCash's `ecash-v1.2.0-core32.1` (its `master` unchanged as of 2026-12-06), on Bitcoin Core v32.1
+   with the 32.x backports to `68ecd2cd29` (2026-12-01); watch them for later consensus changes. The fork-day
    runbook is in the v0.2.0 release notes.
 2. eCash's open pull requests: BIP94 on mainnet from the fork height (PR 4), ASERT (PR 2), a snapshot at
    967,000 (PR 3): follow them if merged.
