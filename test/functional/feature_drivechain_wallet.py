@@ -160,9 +160,10 @@ class DrivechainWalletTest(BitcoinTestFramework):
     def test_bmm_request_concurrent(self):
         self.log.info("Bids made at the same time for two sidechains, from a wallet with one coin: both go in, the second paid from the first's change")
         node = self.nodes[0]
-        node.createwallet("concurrent")
-        wallet = node.get_wallet_rpc("concurrent")
         for n in range(5):
+            name = f"concurrent{n}"
+            node.createwallet(name)
+            wallet = node.get_wallet_rpc(name)
             node.get_wallet_rpc(self.default_wallet_name).sendtoaddress(wallet.getnewaddress(), 1)
             self.generate(node, 1)
             assert_equal(len(wallet.listunspent()), 1)
@@ -171,7 +172,7 @@ class DrivechainWalletTest(BitcoinTestFramework):
 
             def bid(slot):
                 # A connection of its own per thread: the framework's is not shared across threads.
-                proxy = AuthServiceProxy(f"{node.url}/wallet/concurrent", timeout=60)
+                proxy = AuthServiceProxy(f"{node.url}/wallet/{name}", timeout=60)
                 barrier.wait()
                 try:
                     results[slot] = proxy.createbmmrequest(slot, f"{slot:02x}{n:02x}" * 16, Decimal("0.0001"))
@@ -193,7 +194,7 @@ class DrivechainWalletTest(BitcoinTestFramework):
             assert any(prev in txids for prev, _ in spent)
             self.generate(node, 1)
             assert_equal(node.getrawmempool(), [])
-        wallet.unloadwallet()
+            wallet.unloadwallet()
 
     def test_deposit_cannot_sign(self):
         self.log.info("A wallet without the keys of its coins cannot deposit")
