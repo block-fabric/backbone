@@ -150,6 +150,7 @@ add_executable(test_bitcoin
 
 include(TargetDataSources)
 target_json_data_sources(test_bitcoin
+  data/asert_vectors.json
   data/base58_encode_decode.json
   data/bip341_wallet_vectors.json
   data/blockfilters.json

@@ -2,20 +2,157 @@
 // Distributed under the MIT software license, see the accompanying
 // file COPYING or http://www.opensource.org/licenses/mit-license.php.
 
+#include <test/data/asert_vectors.json.h>
+
 #include <chain.h>
 #include <chainparams.h>
 #include <pow.h>
+#include <test/util/json.h>
 #include <test/util/random.h>
 #include <test/util/common.h>
 #include <test/util/setup_common.h>
+#include <tinyformat.h>
+#include <univalue.h>
 #include <util/chaintype.h>
 
 #include <boost/test/unit_test.hpp>
 
 #include <cmath>
+#include <utility>
 #include <vector>
 
 BOOST_FIXTURE_TEST_SUITE(pow_tests, BasicTestingSetup)
+
+// eCash's ASERT (ecash_asert_height): ecash-com/bitcoin PR #6 (796e0a9345), src/test/pow_tests.cpp, with ChainType::ECASH
+// for eCash's main network (eCash's ChainType::MAIN) and EcashAsert for EcashAsertActive.
+BOOST_AUTO_TEST_CASE(asert_compact_targets)
+{
+    const auto params = CreateChainParams(*m_node.args, ChainType::ECASH)->GetConsensus();
+    // Published aserti3-2d run06, rows 1, 2 and 8 (anchor height 1, parent time 0).
+    // https://download.bitcoincashnode.org/misc/data/asert/test_vectors/run06
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x1802aee8, 1200, 1, params), 0x1802aee8U);
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x1802aee8, 1310, 2, params), 0x1802ad91U);
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x1802aee8, 7099, 8, params), 0x1802b39cU);
+
+    // On schedule, a half-life ahead, and a half-life behind.
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x19020000, 173400, 288, params), 0x19020000U);
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x19020000, 600, 288, params), 0x19010000U);
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x19020000, 346200, 288, params), 0x19040000U);
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x19020000, -4'000'000'000LL, 0, params), 0x01010000U);
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x19020000, 4'000'000'000LL, 0, params), 0x1d00ffffU);
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x1d80ffff, 600, 0, params), 0U);
+
+    // Fractional scaling must preserve high bits even near a 255-bit limit.
+    const auto wide = CreateChainParams(*m_node.args, ChainType::REGTEST)->GetConsensus();
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x207fffff, 600, 0, wide), 0x207fffffU);
+    BOOST_CHECK_EQUAL(CalculateASERTTarget(0x207fffff, 600, 288, wide), 0x203fffffU);
+}
+
+BOOST_AUTO_TEST_CASE(asert_mainnet_activation)
+{
+    const auto params = CreateChainParams(*m_node.args, ChainType::ECASH)->GetConsensus();
+    constexpr int activation{987840};
+    BOOST_CHECK_EQUAL(params.ecash_asert_height, activation);
+    BOOST_CHECK(!params.EcashAsert(activation - 1));
+    BOOST_CHECK(params.EcashAsert(activation));
+    for (const auto network : {ChainType::MAIN, ChainType::TESTNET, ChainType::SIGNET, ChainType::REGTEST, ChainType::ECASH_BETANET, ChainType::ECASH_TESTNET}) {
+        BOOST_CHECK_EQUAL(CreateChainParams(*m_node.args, network)->GetConsensus().ecash_asert_height, 0);
+    }
+
+    // Before activation the two-day ECX rule still damps a 2x timespan to 8/7.
+    CBlockIndex last;
+    last.nHeight = activation - 288 - 1;
+    last.nBits = 0x18070000;
+    last.nTime = 2 * 288 * 600;
+    BOOST_CHECK_EQUAL(CalculateNextWorkRequired(&last, 0, params), 0x18080000U);
+
+    // Equal candidate heights on different branches use each branch's own anchor.
+    for (const auto& [anchor_bits, doubled] : {std::pair{0x19020000U, 0x19040000U}, std::pair{0x19030000U, 0x19060000U}}) {
+        CBlockIndex anchor_parent, anchor, first;
+        anchor_parent.nHeight = activation - 2;
+        anchor_parent.nTime = 1'700'000'000;
+        anchor_parent.nBits = anchor_bits;
+        anchor.nHeight = activation - 1;
+        anchor.pprev = &anchor_parent;
+        anchor.nBits = GetNextWorkRequired(&anchor_parent, nullptr, params);
+        BOOST_REQUIRE_EQUAL(anchor.nBits, anchor_bits);
+
+        // The last legacy spacing is already 2 days late. The first ASERT block doubles
+        // the anchor target. One on-time block later the target stays doubled.
+        anchor.nTime = anchor_parent.nTime + 600 + 172800;
+        first.nHeight = activation;
+        first.pprev = &anchor;
+        first.nTime = anchor.nTime + 600;
+        CBlockHeader candidate;
+        first.nBits = GetNextWorkRequired(&anchor, &candidate, params);
+        BOOST_CHECK_EQUAL(first.nBits, doubled);
+        candidate.nTime = first.nTime + 172800;
+        BOOST_CHECK_EQUAL(GetNextWorkRequired(&anchor, &candidate, params), doubled);
+        BOOST_CHECK_EQUAL(GetNextWorkRequired(&first, &candidate, params), doubled);
+    }
+}
+
+// Backbone's: the rest of eCash's ASERT around its activation, on eCash's main network.
+BOOST_AUTO_TEST_CASE(asert_mainnet_callers)
+{
+    const auto params = CreateChainParams(*m_node.args, ChainType::ECASH)->GetConsensus();
+    constexpr int activation{987840};
+    // The history-free check cannot verify ASERT bits, so it rejects them; up to the anchor it is the 288-block rule.
+    BOOST_CHECK(!PermittedDifficultyTransition(params, activation, 0x19020000, 0x19020000));
+    BOOST_CHECK(!PermittedDifficultyTransition(params, activation + 1000, 0x19020000, 0x19020000));
+    BOOST_CHECK(PermittedDifficultyTransition(params, activation - 1, 0x19020000, 0x19020000));
+    BOOST_CHECK(!PermittedDifficultyTransition(params, activation - 1, 0x19020000, 0x19020001));
+    // 987,840 is a multiple of 288: without ASERT it would have been a retarget boundary.
+    BOOST_CHECK_EQUAL(activation % 288, 0);
+
+    // CalculateNextWorkRequired gives the ASERT bits as GetNextWorkRequired does, whatever the first block time;
+    // without an anchor parent there are none (0, which no block can carry).
+    CBlockIndex anchor_parent, anchor;
+    anchor_parent.nHeight = activation - 2;
+    anchor_parent.nTime = 1'700'000'000;
+    anchor_parent.nBits = 0x19020000;
+    anchor.nHeight = activation - 1;
+    anchor.pprev = &anchor_parent;
+    anchor.nBits = 0x19020000;
+    anchor.nTime = anchor_parent.nTime + 600;
+    BOOST_CHECK_EQUAL(GetNextWorkRequired(&anchor, nullptr, params), 0x19020000U);
+    BOOST_CHECK_EQUAL(CalculateNextWorkRequired(&anchor, 0, params), 0x19020000U);
+    anchor.pprev = nullptr;
+    BOOST_CHECK_EQUAL(GetNextWorkRequired(&anchor, nullptr, params), 0U);
+    BOOST_CHECK_EQUAL(CalculateNextWorkRequired(&anchor, 0, params), 0U);
+}
+
+// The aserti3-2d test vectors of Bitcoin Cash Node (https://download.bitcoincashnode.org/misc/data/asert/test_vectors/,
+// runs 1 to 9, 11 and 12; run 10's heights do not fit in 63 bits). Each run: name, anchor height, anchor parent time,
+// anchor bits, then rows of height, time and the target of the block after the one of that height and time.
+// Every target of eCash's main network (powLimit 0x1d00ffff and 600 s spacing, as Bitcoin Cash's) through
+// CalculateASERTTarget, and through the Chains networks' CalculateASERT with the same half-life.
+BOOST_AUTO_TEST_CASE(asert_bch_vectors)
+{
+    const auto params = CreateChainParams(*m_node.args, ChainType::ECASH)->GetConsensus();
+    const arith_uint256 pow_limit{UintToArith256(params.powLimit)};
+    const UniValue runs{read_json(json_tests::asert_vectors)};
+    BOOST_REQUIRE_EQUAL(runs.size(), 11U);
+    size_t rows{0};
+    for (const UniValue& run : runs.getValues()) {
+        const std::string name{run[0].get_str()};
+        const int64_t anchor_height{run[1].getInt<int64_t>()};
+        const int64_t anchor_parent_time{run[2].getInt<int64_t>()};
+        const uint32_t anchor_bits{run[3].getInt<uint32_t>()};
+        arith_uint256 anchor_target;
+        anchor_target.SetCompact(anchor_bits);
+        for (const UniValue& row : run[4].getValues()) {
+            const int64_t height_diff{row[0].getInt<int64_t>() - anchor_height};
+            const int64_t time_diff{row[1].getInt<int64_t>() - anchor_parent_time};
+            const uint32_t expected{row[2].getInt<uint32_t>()};
+            BOOST_CHECK_MESSAGE(CalculateASERTTarget(anchor_bits, time_diff, height_diff, params) == expected,
+                                strprintf("%s height %d", name, row[0].getInt<int64_t>()));
+            BOOST_CHECK_EQUAL(CalculateASERT(anchor_target, params.nPowTargetSpacing, time_diff, height_diff, pow_limit, 2 * 24 * 60 * 60).GetCompact(), expected);
+            ++rows;
+        }
+    }
+    BOOST_CHECK_EQUAL(rows, 13'990U);
+}
 
 /**
  * Bitcoin's periodic retarget, which the main chain replaces with aserti3. It
