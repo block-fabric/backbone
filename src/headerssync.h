@@ -207,6 +207,11 @@ private:
      */
     bool ValidateAndStoreHeadersCommitments(std::span<const CBlockHeader> headers);
 
+    /** Restore this pass's starting point for eCash ASERT's branch-relative anchor. */
+    void ResetASERTState();
+    /** The difficulty check of a header: eCash's ASERT exactly from its activation, PermittedDifficultyTransition otherwise. */
+    bool CheckDifficulty(int64_t height, uint32_t previous_bits, const CBlockHeader& header);
+
     /** In PRESYNC, process and update state for a single header */
     bool ValidateAndProcessSingleHeader(const CBlockHeader& current);
 
@@ -229,6 +234,11 @@ private:
 
     /** Store the last block in our block index that the peer's chain builds from */
     const CBlockIndex& m_chain_start;
+
+    /** eCash's ASERT: the anchor's bits, its parent's time, and the time of the previous header of this pass. */
+    uint32_t m_asert_anchor_bits{0};
+    uint32_t m_asert_anchor_parent_time{0};
+    uint32_t m_asert_previous_time{0};
 
     /** Minimum work that we're looking for on this chain. */
     const arith_uint256 m_minimum_required_work;
