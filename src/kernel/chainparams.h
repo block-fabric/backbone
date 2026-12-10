@@ -184,6 +184,8 @@ public:
             //! these bits; with it, regtest retargets (as Bitcoin does) so that the reset has a meaning.
             int fork_height{0};
             uint32_t fork_bits{0};
+            //! eCash's ASERT from this height (ecash_asert_height), anchored at the block before it.
+            int asert_height{0};
             uint32_t replay_locktime{499'999'998};
             std::set<uint256> repurpose_txids{};
             //! -ecashregtest: the network identity of eCash's regtest (message start eca5b134, port 18644,

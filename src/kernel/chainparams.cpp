@@ -937,6 +937,10 @@ public:
                                                    consensus.ecash_fork_height, consensus.DifficultyAdjustmentInterval()));
             }
         }
+        if (opts.ecash && opts.ecash->asert_height > 0) {
+            // eCash's ASERT from this height, as on its main network from 987,840.
+            consensus.ecash_asert_height = opts.ecash->asert_height;
+        }
 
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = 0;
