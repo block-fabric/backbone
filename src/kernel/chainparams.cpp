@@ -422,6 +422,9 @@ public:
         // From the fork block, a dampened retarget every 288 blocks (ecash-v1.1.0-core31.1, 5bd8690fab; ecash-v1.2.0-core32.1, c8474e0b4f).
         consensus.ecash_retarget_interval = 288;
         assert(consensus.ecash_fork_height % consensus.ecash_retarget_interval == 0);
+        // From block 987,840, aserti3-2d every block, anchored at block 987,839 (ecash-com/bitcoin PR #6, 796e0a9345;
+        // version 1.3.0, fac2b32936).
+        consensus.ecash_asert_height = 987840;
         consensus.replay_locktime = LOCKTIME_THRESHOLD - 2;
         consensus.repurpose_txids = &kernel::ECASH_MAIN_REPURPOSE_TXIDS;
         // BIP300/301 from the fork, as the bip300301_enforcer's eCash mainnet (Fork::Ecash, commit a2ce3fe,

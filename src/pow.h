@@ -41,6 +41,10 @@ arith_uint256 CalculateASERT(const arith_uint256& ref_target, int64_t spacing, i
 
 unsigned int CalculateNextWorkRequired(const CBlockIndex* pindexLast, int64_t nFirstBlockTime, const Consensus::Params&);
 
+/** eCash's ASERT (ecash_asert_height): aserti3-2d from the parent's height relative to the anchor and time relative
+ * to the anchor's parent. Returns zero for an invalid anchor. The anchor is the last pre-ASERT block. */
+uint32_t CalculateASERTTarget(uint32_t anchor_bits, int64_t time_diff, int64_t height_diff, const Consensus::Params&);
+
 /** Check whether a block hash satisfies the proof-of-work requirement specified by nBits */
 bool CheckProofOfWork(uint256 hash, unsigned int nBits, const Consensus::Params&);
 bool CheckProofOfWorkImpl(uint256 hash, unsigned int nBits, const Consensus::Params&);
@@ -54,8 +58,8 @@ bool CheckProofOfWorkImpl(uint256 hash, unsigned int nBits, const Consensus::Par
  * old value for blocks at the difficulty adjustment interval, and otherwise
  * requires the values to be the same.
  *
- * Always returns true on networks where min difficulty blocks are allowed,
- * such as regtest/testnet.
+ * Active eCash ASERT heights require the anchor and parent timestamp. This history-free
+ * function returns false there. Otherwise min-difficulty networks always return true.
  */
 bool PermittedDifficultyTransition(const Consensus::Params& params, int64_t height, uint32_t old_nbits, uint32_t new_nbits);
 

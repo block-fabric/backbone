@@ -233,6 +233,14 @@ struct Params {
     //! Whether the dampened retarget of the eCash fork (ecash_retarget_interval) applies at this height.
     bool EcashRetarget(int64_t height) const { return ecash_retarget_interval > 0 && ecash_fork_height > 0 && height >= ecash_fork_height; }
     /**
+     * eCash's main network (ecash-com/bitcoin PR #6, 796e0a9345, merged as fbe09f6a58; version 1.3.0): from this height on, every block's
+     * difficulty is aserti3-2d's (600 s spacing, two-day half-life), anchored at the block before it (its bits, and
+     * its parent's timestamp). The block of this height is the first ASERT block. 0: never (all other networks).
+     */
+    int ecash_asert_height{0};
+    //! Whether eCash's ASERT (ecash_asert_height) gives the difficulty of the block at this height.
+    bool EcashAsert(int64_t height) const { return ecash_asert_height > 0 && height >= ecash_asert_height; }
+    /**
      * eCash replay protection: a transaction with this nLockTime is final at any height and time, and
      * fails every OP_CHECKLOCKTIMEVERIFY; stock Bitcoin reads it as a height out of reach, so it never
      * confirms there. 499999998 (LOCKTIME_THRESHOLD - 2) on eCash's main and test networks,
@@ -318,6 +326,7 @@ struct Params {
     }
     int64_t DifficultyAdjustmentInterval() const { return nPowTargetTimespan / nPowTargetSpacing; }
     //! The retarget interval at this height: Bitcoin's, or the eCash fork's from its fork block (ecash_retarget_interval).
+    //! After eCash's ASERT activation (ecash_asert_height) it no longer retargets, but still times the timestamp rules.
     int64_t DifficultyAdjustmentInterval(int64_t height) const { return EcashRetarget(height) ? ecash_retarget_interval : DifficultyAdjustmentInterval(); }
     /** The best chain should have at least this much work */
     uint256 nMinimumChainWork;

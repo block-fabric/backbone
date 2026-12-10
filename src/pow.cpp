@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <limits>
 
 arith_uint256 CalculateASERT(const arith_uint256& ref_target, int64_t spacing, int64_t time_diff, int64_t height_diff, const arith_uint256& pow_limit, int64_t half_life) noexcept
 {
@@ -116,9 +117,60 @@ static unsigned int GetNextASERTWorkRequired(const CBlockIndex* pindexLast, cons
     return CalculateASERT(ref_target, params.nPowTargetSpacing, time_diff, height_diff, pow_limit, params.asert_half_life).GetCompact();
 }
 
+// eCash's ASERT (ecash-com/bitcoin PR #6, 796e0a9345, src/pow.cpp), verbatim. Not CalculateASERT above, the
+// aserti3 of the Chains networks, although both compute aserti3-2d bit for bit.
+// Bitcoin Cash aserti3-2d: https://reference.cash/protocol/forks/2020-11-15-asert
+uint32_t CalculateASERTTarget(uint32_t anchor_bits, int64_t time_diff, int64_t height_diff, const Consensus::Params& params)
+{
+    const auto anchor = DeriveTarget(anchor_bits, params.powLimit);
+    if (!anchor || height_diff < 0 || height_diff > std::numeric_limits<int>::max()) return 0;
+
+    constexpr int64_t half_life{2 * 24 * 60 * 60};
+    constexpr int64_t radix{1 << 16};
+    const int64_t expected = params.nPowTargetSpacing * (height_diff + 1);
+    const arith_uint256 limit = UintToArith256(params.powLimit);
+    // Beyond 256 half-lives every positive 256-bit anchor reaches the same bound.
+    if (time_diff >= expected + 256 * half_life) return limit.GetCompact();
+    if (time_diff <= expected - 256 * half_life) return arith_uint256{1}.GetCompact();
+
+    // Division truncates toward zero; the signed shift then floors the integer part.
+    const int64_t exponent = (time_diff - expected) * radix / half_life;
+    const uint64_t frac = static_cast<uint16_t>(exponent);
+    const uint64_t factor = radix + ((195766423245049ULL * frac + 971821376ULL * frac * frac +
+                                     5127ULL * frac * frac * frac + (1ULL << 47)) >> 48);
+
+    // Compact targets have at most 23 significant bits. Set aside the trailing
+    // zeros so the exact mantissa product fits even for large network limits.
+    const int anchor_shift = std::max(0, static_cast<int>(anchor->bits()) - 23);
+    const uint64_t mantissa = (*anchor >> anchor_shift).GetLow64();
+    arith_uint256 target{mantissa * factor};
+    const int shift = static_cast<int>(exponent >> 16) + anchor_shift - 16;
+    if (shift < 0) {
+        target >>= -shift;
+    } else {
+        if (shift >= 256 || target > (limit >> shift)) return limit.GetCompact();
+        target <<= shift;
+    }
+    return std::clamp(target, arith_uint256{1}, limit).GetCompact();
+}
+
+/**
+ * eCash's ASERT for the block after `previous` (eCash's GetNextASERTWorkRequired, renamed: the one above is the
+ * Chains networks'). The anchor is the block before ecash_asert_height on previous's branch. 0 (which no block can
+ * carry) without one.
+ */
+static uint32_t GetNextEcashASERTWorkRequired(const CBlockIndex& previous, const Consensus::Params& params)
+{
+    const auto* anchor = previous.GetAncestor(params.ecash_asert_height - 1);
+    if (!anchor || !anchor->pprev) return 0;
+    return CalculateASERTTarget(anchor->nBits, previous.GetBlockTime() - anchor->pprev->GetBlockTime(),
+                                previous.nHeight - anchor->nHeight, params);
+}
+
 unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHeader *pblock, const Consensus::Params& params)
 {
     assert(pindexLast != nullptr);
+    if (params.EcashAsert(int64_t{pindexLast->nHeight} + 1)) return GetNextEcashASERTWorkRequired(*pindexLast, params);
     if (params.asert_half_life > 0 && !params.fPowNoRetargeting) {
         return GetNextASERTWorkRequired(pindexLast, pblock, params);
     }
@@ -164,6 +216,7 @@ unsigned int GetNextWorkRequired(const CBlockIndex* pindexLast, const CBlockHead
 
 unsigned int CalculateNextWorkRequired(const CBlockIndex* pindexLast, int64_t nFirstBlockTime, const Consensus::Params& params)
 {
+    if (params.EcashAsert(int64_t{pindexLast->nHeight} + 1)) return GetNextEcashASERTWorkRequired(*pindexLast, params);
     if (params.fPowNoRetargeting)
         return pindexLast->nBits;
 
@@ -222,6 +275,7 @@ unsigned int CalculateNextWorkRequired(const CBlockIndex* pindexLast, int64_t nF
 // or decrease beyond the permitted limits.
 bool PermittedDifficultyTransition(const Consensus::Params& params, int64_t height, uint32_t old_nbits, uint32_t new_nbits)
 {
+    if (params.EcashAsert(height)) return false; // The ASERT verifier needs branch history.
     if (params.fPowAllowMinDifficultyBlocks) return true;
 
     // aserti3 retargets every block by a factor that depends on block
