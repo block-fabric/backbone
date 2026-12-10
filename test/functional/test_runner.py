@@ -171,6 +171,7 @@ BASE_SCRIPTS = [
     'feature_drivechain.py',
     'feature_drivechain_defaultvote.py',
     'feature_ecash_fork.py',
+    'feature_ecash_asert.py',
     'feature_ecash_regtest.py',
     'feature_ecash_safety_switch.py',
     'feature_ecash_aggregated_deposits.py',
