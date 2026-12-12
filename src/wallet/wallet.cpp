@@ -3651,7 +3651,10 @@ int CWallet::GetTxBlocksToMaturity(const CWalletTx& wtx) const
     }
     int chain_depth = GetTxDepthInMainChain(wtx);
     assert(chain_depth >= 0); // coinbase tx should not be conflicted
-    return std::max(0, (Params().GetConsensus().coinbase_maturity + 1) - chain_depth);
+    // The coinbase's height decides its maturity (Consensus::Params::CoinbaseMaturity); one that is not in the
+    // active chain would be mined at the next height at the earliest.
+    const int coinbase_height{wtx.state<TxStateConfirmed>() ? wtx.state<TxStateConfirmed>()->confirmed_block_height : GetLastBlockHeight() + 1};
+    return std::max(0, (Params().GetConsensus().CoinbaseMaturity(coinbase_height) + 1) - chain_depth);
 }
 
 bool CWallet::IsTxImmatureCoinBase(const CWalletTx& wtx) const
