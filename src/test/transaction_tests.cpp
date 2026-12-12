@@ -7,10 +7,12 @@
 #include <test/util/setup_common.h>
 
 #include <chain.h>
+#include <chainparams.h>
 #include <checkqueue.h>
 #include <clientversion.h>
 #include <consensus/amount.h>
 #include <consensus/consensus.h>
+#include <consensus/params.h>
 #include <consensus/tx_check.h>
 #include <consensus/tx_verify.h>
 #include <consensus/validation.h>
@@ -37,6 +39,7 @@
 #include <validation.h>
 
 #include <functional>
+#include <limits>
 #include <map>
 #include <string>
 
@@ -1192,6 +1195,84 @@ BOOST_AUTO_TEST_CASE(checktxinputs_invalid_transactions_test)
                   /*coinbase=*/true,
                   /*spend_height=*/COINBASE_MATURITY,
                   TxValidationResult::TX_PREMATURE_SPEND, /*expected_reason=*/"bad-txns-premature-spend-of-coinbase");
+}
+
+// eCash's coinbase maturity (ecash-com/bitcoin 24e57e1ebc, PR #7, eCash 1.4.0): its tests, with our names
+// (ecash_coinbase_maturity_height a plain int, 0 for never; ChainType::ECASH for eCash's main network).
+BOOST_AUTO_TEST_CASE(ecash_coinbase_maturity_test)
+{
+    constexpr int activation{1000};
+    Consensus::Params params;
+
+    // Unscheduled: every coinbase keeps the original maturity.
+    BOOST_CHECK_EQUAL(params.ecash_coinbase_maturity_height, 0);
+    BOOST_CHECK_EQUAL(params.CoinbaseMaturity(0), COINBASE_MATURITY);
+    BOOST_CHECK_EQUAL(params.CoinbaseMaturity(std::numeric_limits<int>::max()), COINBASE_MATURITY);
+
+    // Scheduled: the coinbase's own height decides, not the spending height.
+    params.ecash_coinbase_maturity_height = activation;
+    BOOST_CHECK_EQUAL(params.CoinbaseMaturity(activation - 1), COINBASE_MATURITY);
+    BOOST_CHECK_EQUAL(params.CoinbaseMaturity(activation), ECASH_COINBASE_MATURITY);
+    BOOST_CHECK_EQUAL(params.CoinbaseMaturity(std::numeric_limits<int>::max()), ECASH_COINBASE_MATURITY);
+
+    auto check_spend{[&](int coinbase_height, int spend_height, bool expect_valid) {
+        CCoinsViewCache inputs{&CoinsViewEmpty::Get()};
+        const COutPoint prevout{Txid::FromUint256(uint256::ONE), 0};
+        inputs.AddCoin(prevout, Coin{{1 * COIN, CScript() << OP_TRUE}, coinbase_height, /*fCoinBaseIn=*/true}, /*possible_overwrite=*/false);
+
+        CMutableTransaction mtx;
+        mtx.vin.emplace_back(prevout);
+        mtx.vout.emplace_back(1 * COIN, CScript() << OP_TRUE);
+
+        TxValidationState state;
+        CAmount txfee{0};
+        BOOST_CHECK_EQUAL(Consensus::CheckTxInputs(CTransaction{mtx}, state, inputs, spend_height, txfee, params), expect_valid);
+        if (!expect_valid) {
+            BOOST_CHECK_EQUAL(state.GetResult(), TxValidationResult::TX_PREMATURE_SPEND);
+            BOOST_CHECK_EQUAL(state.GetRejectReason(), "bad-txns-premature-spend-of-coinbase");
+        }
+    }};
+
+    // A coinbase from just before activation matures after 100 blocks, even
+    // when it is spent after activation.
+    check_spend(activation - 1, activation - 1 + COINBASE_MATURITY - 1, /*expect_valid=*/false);
+    check_spend(activation - 1, activation - 1 + COINBASE_MATURITY, /*expect_valid=*/true);
+
+    // Coinbases from the activation height onwards need 4032 blocks.
+    check_spend(activation, activation + COINBASE_MATURITY, /*expect_valid=*/false);
+    check_spend(activation, activation + ECASH_COINBASE_MATURITY - 1, /*expect_valid=*/false);
+    check_spend(activation, activation + ECASH_COINBASE_MATURITY, /*expect_valid=*/true);
+    check_spend(activation + 5000, activation + 5000 + ECASH_COINBASE_MATURITY - 1, /*expect_valid=*/false);
+    check_spend(activation + 5000, activation + 5000 + ECASH_COINBASE_MATURITY, /*expect_valid=*/true);
+
+    // Ours: the fallback is the chain's own maturity (360 on the Chains networks), not COINBASE_MATURITY.
+    params.coinbase_maturity = 360;
+    BOOST_CHECK_EQUAL(params.CoinbaseMaturity(activation - 1), 360);
+    BOOST_CHECK_EQUAL(params.CoinbaseMaturity(activation), ECASH_COINBASE_MATURITY);
+}
+
+BOOST_AUTO_TEST_CASE(ecash_coinbase_maturity_mainnet_params)
+{
+    const auto consensus{CreateChainParams(*m_node.args, ChainType::ECASH)->GetConsensus()};
+    BOOST_CHECK_EQUAL(consensus.ecash_coinbase_maturity_height, 987840);
+    BOOST_CHECK_EQUAL(consensus.ecash_coinbase_maturity_height, consensus.ecash_asert_height);
+    BOOST_CHECK_EQUAL(consensus.CoinbaseMaturity(987839), COINBASE_MATURITY);
+    BOOST_CHECK_EQUAL(consensus.CoinbaseMaturity(987840), ECASH_COINBASE_MATURITY);
+
+    // The other networks are unaffected: eCash's betanet and test network keep 100, the Chains networks 360,
+    // regtest 100 (without -testecashcoinbasematurity).
+    for (const auto chain : {ChainType::ECASH_BETANET, ChainType::ECASH_TESTNET, ChainType::REGTEST}) {
+        const auto other{CreateChainParams(*m_node.args, chain)->GetConsensus()};
+        BOOST_CHECK_EQUAL(other.ecash_coinbase_maturity_height, 0);
+        BOOST_CHECK_EQUAL(other.CoinbaseMaturity(987840), COINBASE_MATURITY);
+        BOOST_CHECK_EQUAL(other.CoinbaseMaturity(std::numeric_limits<int>::max()), COINBASE_MATURITY);
+    }
+    for (const auto chain : {ChainType::MAIN, ChainType::TESTNET, ChainType::SIGNET}) {
+        const auto other{CreateChainParams(*m_node.args, chain)->GetConsensus()};
+        BOOST_CHECK_EQUAL(other.ecash_coinbase_maturity_height, 0);
+        BOOST_CHECK_EQUAL(other.CoinbaseMaturity(987840), 360);
+        BOOST_CHECK_EQUAL(other.CoinbaseMaturity(std::numeric_limits<int>::max()), 360);
+    }
 }
 
 BOOST_AUTO_TEST_CASE(isfinaltx_sequences_test)
