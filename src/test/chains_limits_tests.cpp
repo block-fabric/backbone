@@ -36,10 +36,10 @@ BOOST_AUTO_TEST_CASE(coinbase_maturity_is_360)
 
         CAmount fee;
         TxValidationState early;
-        BOOST_CHECK(!Consensus::CheckTxInputs(CTransaction{spend}, early, view, 100 + maturity - 1, fee, maturity));
+        BOOST_CHECK(!Consensus::CheckTxInputs(CTransaction{spend}, early, view, 100 + maturity - 1, fee, params->GetConsensus()));
         BOOST_CHECK_EQUAL(early.GetRejectReason(), "bad-txns-premature-spend-of-coinbase");
         TxValidationState mature;
-        BOOST_CHECK(Consensus::CheckTxInputs(CTransaction{spend}, mature, view, 100 + maturity, fee, maturity));
+        BOOST_CHECK(Consensus::CheckTxInputs(CTransaction{spend}, mature, view, 100 + maturity, fee, params->GetConsensus()));
     }
 }
 

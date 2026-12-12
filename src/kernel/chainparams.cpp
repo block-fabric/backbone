@@ -425,6 +425,9 @@ public:
         // From block 987,840, aserti3-2d every block, anchored at block 987,839 (ecash-com/bitcoin PR #6, 796e0a9345;
         // version 1.3.0, fac2b32936).
         consensus.ecash_asert_height = 987840;
+        // From the coinbase of block 987,840 on (with ASERT), coinbases mature after 4032 blocks instead of 100; the
+        // coinbase's height decides (ecash-com/bitcoin PR #7, 24e57e1ebc; version 1.4.0, 6d692649d7). A soft fork.
+        consensus.ecash_coinbase_maturity_height = 987840;
         consensus.replay_locktime = LOCKTIME_THRESHOLD - 2;
         consensus.repurpose_txids = &kernel::ECASH_MAIN_REPURPOSE_TXIDS;
         // BIP300/301 from the fork, as the bip300301_enforcer's eCash mainnet (Fork::Ecash, commit a2ce3fe,

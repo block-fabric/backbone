@@ -21,6 +21,11 @@ inline constexpr unsigned int CHAINS_MAX_BLOCK_WEIGHT{800'000};
 inline constexpr int64_t MAX_BLOCK_SIGOPS_COST{80'000};
 /** Coinbase transaction outputs can only be spent after this number of new blocks (network rule) */
 inline constexpr int COINBASE_MATURITY = 100;
+/**
+ * eCash: coinbase maturity for coinbases created at or after
+ * Consensus::Params::ecash_coinbase_maturity_height: 4 weeks of 10-minute blocks (network rule)
+ */
+inline constexpr int ECASH_COINBASE_MATURITY = 4032;
 
 inline constexpr int WITNESS_SCALE_FACTOR = 4;
 

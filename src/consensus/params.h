@@ -241,6 +241,13 @@ struct Params {
     //! Whether eCash's ASERT (ecash_asert_height) gives the difficulty of the block at this height.
     bool EcashAsert(int64_t height) const { return ecash_asert_height > 0 && height >= ecash_asert_height; }
     /**
+     * eCash's main network (ecash-com/bitcoin 24e57e1ebc, PR #7; version 1.4.0): the coinbase of a block at this height
+     * or above needs ECASH_COINBASE_MATURITY (4032) blocks to mature instead of coinbase_maturity. The height of the
+     * coinbase decides, not the height that spends it: no output that was spendable becomes unspendable again, and no
+     * earlier block changes validity (a soft fork). 0: never (all other networks).
+     */
+    int ecash_coinbase_maturity_height{0};
+    /**
      * eCash replay protection: a transaction with this nLockTime is final at any height and time, and
      * fails every OP_CHECKLOCKTIMEVERIFY; stock Bitcoin reads it as a height out of reach, so it never
      * confirms there. 499999998 (LOCKTIME_THRESHOLD - 2) on eCash's main and test networks,
@@ -318,6 +325,14 @@ struct Params {
     uint32_t max_block_tx_weight{MAX_BLOCK_WEIGHT};
     /** Number of blocks before the outputs of a coinbase can be spent. */
     int coinbase_maturity{COINBASE_MATURITY};
+    /**
+     * Blocks a coinbase created at coinbase_height must wait before it can be spent: ECASH_COINBASE_MATURITY from
+     * ecash_coinbase_maturity_height on, coinbase_maturity (100; 360 on the Chains networks) otherwise.
+     */
+    int CoinbaseMaturity(int coinbase_height) const
+    {
+        return ecash_coinbase_maturity_height > 0 && coinbase_height >= ecash_coinbase_maturity_height ? ECASH_COINBASE_MATURITY : coinbase_maturity;
+    }
     /** Upper bound for the serialized size of a block; a sanity limit, not a consensus rule. */
     uint32_t MaxBlockSerializedSize() const { return std::max<uint32_t>(MAX_BLOCK_SERIALIZED_SIZE, max_block_weight); }
     std::chrono::seconds PowTargetSpacing() const
