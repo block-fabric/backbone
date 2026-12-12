@@ -186,6 +186,8 @@ public:
             uint32_t fork_bits{0};
             //! eCash's ASERT from this height (ecash_asert_height), anchored at the block before it.
             int asert_height{0};
+            //! eCash's coinbase maturity of 4032 blocks for coinbases from this height (ecash_coinbase_maturity_height).
+            int coinbase_maturity_height{0};
             uint32_t replay_locktime{499'999'998};
             std::set<uint256> repurpose_txids{};
             //! -ecashregtest: the network identity of eCash's regtest (message start eca5b134, port 18644,

@@ -164,6 +164,11 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
             if (!height || *height < 2) throw std::runtime_error(strprintf("Invalid value (%s) for -testecashasert=<height> (2 or more).", *asert));
             ecash.asert_height = *height;
         }
+        if (const auto maturity{args.GetArg("-testecashcoinbasematurity")}) {
+            const auto height{ToIntegral<int32_t>(*maturity)};
+            if (!height || *height < 1) throw std::runtime_error(strprintf("Invalid value (%s) for -testecashcoinbasematurity=<height> (1 or more).", *maturity));
+            ecash.coinbase_maturity_height = *height;
+        }
         if (const auto locktime{args.GetArg("-testreplaylocktime")}) {
             const auto value{ToIntegral<uint32_t>(*locktime)};
             if (!value) throw std::runtime_error(strprintf("Invalid value (%s) for -testreplaylocktime.", *locktime));
@@ -175,8 +180,8 @@ void ReadRegTestArgs(const ArgsManager& args, CChainParams::RegTestOptions& opti
             if (!hash) throw std::runtime_error(strprintf("Invalid txid (%s) for -testrepurposetx.", txid));
             ecash.repurpose_txids.insert(*hash);
         }
-    } else if (args.IsArgSet("-testecashfork") || args.IsArgSet("-testecashasert") || args.IsArgSet("-testreplaylocktime") || args.IsArgSet("-testrepurposetx") || args.IsArgSet("-testecashmagic")) {
-        throw std::runtime_error("-testecashfork, -testecashasert, -testreplaylocktime, -testrepurposetx and -testecashmagic need -testecash (or -ecashregtest).");
+    } else if (args.IsArgSet("-testecashfork") || args.IsArgSet("-testecashasert") || args.IsArgSet("-testecashcoinbasematurity") || args.IsArgSet("-testreplaylocktime") || args.IsArgSet("-testrepurposetx") || args.IsArgSet("-testecashmagic")) {
+        throw std::runtime_error("-testecashfork, -testecashasert, -testecashcoinbasematurity, -testreplaylocktime, -testrepurposetx and -testecashmagic need -testecash (or -ecashregtest).");
     }
 
     HandleDeploymentArgs(args, options.dep_opts);

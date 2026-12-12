@@ -944,6 +944,10 @@ public:
             // eCash's ASERT from this height, as on its main network from 987,840.
             consensus.ecash_asert_height = opts.ecash->asert_height;
         }
+        if (opts.ecash && opts.ecash->coinbase_maturity_height > 0) {
+            // eCash's 4032-block coinbase maturity from this height, as on its main network from 987,840.
+            consensus.ecash_coinbase_maturity_height = opts.ecash->coinbase_maturity_height;
+        }
 
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].bit = 28;
         consensus.vDeployments[Consensus::DEPLOYMENT_TESTDUMMY].nStartTime = 0;
