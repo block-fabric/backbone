@@ -9,7 +9,7 @@
 // hundred thousand transactions is not sent again for each block or each transaction.
 import { on } from './bridge';
 import { node, wallets } from './state.svelte';
-import { parseRecords, withStatus, walletApi, type AddressEntry, type TxRecord, type WalletInfo } from './wallet';
+import { parseRecords, withStatus, walletApi, type AddressEntry, type LateMaturity, type TxRecord, type WalletInfo } from './wallet';
 
 class Current {
   info = $state<WalletInfo | null>(null);
@@ -35,6 +35,7 @@ let addressesFor: Loaded | null = null;
 let historyOf: string | null = null;
 let walletHeight = 0;
 let maturity = 0;
+let lateMaturity: LateMaturity | null = null;
 let fullLoad: Promise<void> | null = null;
 /** Transactions an event named since the last update, by wallet. */
 const changed = new Map<string, Set<string>>();
@@ -83,6 +84,7 @@ function loadAll(name: string): Promise<void> {
       if (wallets.current !== name || historyOf !== name) return;
       walletHeight = r.height;
       maturity = r.maturity;
+      lateMaturity = r.late;
       lastTip = node.tip?.hash ?? '';
       current.records = r.records;
       current.recordsLoaded = true;
@@ -99,10 +101,10 @@ function loadAll(name: string): Promise<void> {
 }
 
 /** The records of these transactions put in place of the ones held, and the status of all brought up to date. */
-export function mergeRecords(records: readonly TxRecord[], fresh: readonly TxRecord[], txids: ReadonlySet<string>, height: number, mature: number): TxRecord[] {
+export function mergeRecords(records: readonly TxRecord[], fresh: readonly TxRecord[], txids: ReadonlySet<string>, height: number, mature: number, late: LateMaturity | null = null): TxRecord[] {
   const out: TxRecord[] = [];
-  for (const r of records) if (!txids.has(r.txid)) out.push(withStatus(r, height, mature));
-  for (const r of fresh) out.push(withStatus(r, height, mature));
+  for (const r of records) if (!txids.has(r.txid)) out.push(withStatus(r, height, mature, late));
+  for (const r of fresh) out.push(withStatus(r, height, mature, late));
   return out;
 }
 
@@ -121,7 +123,8 @@ async function update(name: string): Promise<void> {
     if (wallets.current !== name || historyOf !== name || fullLoad) return;
     walletHeight = r.height;
     maturity = r.maturity || maturity;
-    current.records = mergeRecords(current.records, r.records, ask, walletHeight, maturity);
+    if (r.maturity) lateMaturity = r.late;
+    current.records = mergeRecords(current.records, r.records, ask, walletHeight, maturity, lateMaturity);
     current.recordsError = '';
   } catch (e) {
     // Asked again with the next change.
@@ -182,7 +185,7 @@ export async function recordsOf(txids: string[]): Promise<TxRecord[]> {
   const name = wallets.current;
   if (name === null || txids.length === 0) return [];
   const r = await walletApi(name).transactionsOf(txids);
-  return r.records.map((x) => withStatus(x, r.height, r.maturity));
+  return r.records.map((x) => withStatus(x, r.height, r.maturity, r.late));
 }
 
 /** The address book of the current wallet. */

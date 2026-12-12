@@ -684,7 +684,10 @@ UniValue Describe(interfaces::Node& node, interfaces::Wallet& wallet, const Txid
     out.pushKV("messages", std::move(msgs));
 
     if (wtx.is_coinbase) {
-        const int maturity{Params().GetConsensus().coinbase_maturity + 1};
+        // The coinbase's height decides its maturity (eCash from 987,840: 4032 blocks); one out of the chain would be
+        // mined at the next height at the earliest.
+        const int coinbase_height{status.is_in_main_chain ? status.block_height : num_blocks + 1};
+        const int maturity{Params().GetConsensus().CoinbaseMaturity(coinbase_height) + 1};
         out.pushKV("coinbaseNote", strprintf("Generated coins must mature %d blocks before they can be spent. When you generated this block, it was broadcast to the network to be added to the block chain. If it fails to get into the chain, its state will change to \"not accepted\" and it won't be spendable. This may occasionally happen if another node generates a block within a few seconds of yours.", maturity));
     }
 
@@ -1373,8 +1376,15 @@ WalletApi::WalletApi(NodeFn node, FileFn may_use_file, guard::AskFn ask) : m_nod
         }
         out.pushKV("height", cw->GetLastBlockHeight());
         out.pushKV("hash", cw->GetLastBlockHash().GetHex());
-        // Blocks a coinbase needs on top of its own to be spent (GetTxBlocksToMaturity).
-        out.pushKV("maturity", Params().GetConsensus().coinbase_maturity + 1);
+        // Blocks a coinbase needs on top of its own to be spent (GetTxBlocksToMaturity), and, where a longer maturity
+        // applies to coinbases from a height on (eCash from 987,840: Consensus::Params::CoinbaseMaturity), that height
+        // and the blocks a coinbase from it needs.
+        const Consensus::Params& consensus{Params().GetConsensus()};
+        out.pushKV("maturity", consensus.coinbase_maturity + 1);
+        if (consensus.ecash_coinbase_maturity_height > 0) {
+            out.pushKV("lateMaturityHeight", consensus.ecash_coinbase_maturity_height);
+            out.pushKV("lateMaturity", consensus.CoinbaseMaturity(consensus.ecash_coinbase_maturity_height) + 1);
+        }
         out.pushKV("records", std::move(records));
         return out;
     });

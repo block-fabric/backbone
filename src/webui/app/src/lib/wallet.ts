@@ -268,13 +268,13 @@ export function walletApi(wallet: string) {
     exportWatchOnly: (file: string) => call<string>('wallet.exportWatchOnly', { ...w, file }),
     /** The whole history. */
     transactions: async () => {
-      const raw = await call<{ height: number; hash: string; maturity?: number; records: unknown[][] }>('wallet.transactions', w);
-      return { height: raw.height, hash: raw.hash, maturity: raw.maturity ?? 0, records: parseRecords(raw.records) };
+      const raw = await call<{ height: number; hash: string; maturity?: number; records: unknown[][] } & LateMaturityJson>('wallet.transactions', w);
+      return { height: raw.height, hash: raw.hash, maturity: raw.maturity ?? 0, late: lateMaturityOf(raw), records: parseRecords(raw.records) };
     },
     /** The records of some transactions, and the ids of those no longer in the wallet. */
     transactionsOf: async (txids: string[]) => {
-      const raw = await call<{ height: number; hash: string; maturity?: number; records: unknown[][]; gone?: string[] }>('wallet.transactions', { ...w, txids });
-      return { height: raw.height, hash: raw.hash, maturity: raw.maturity ?? 0, records: parseRecords(raw.records), gone: raw.gone ?? [] };
+      const raw = await call<{ height: number; hash: string; maturity?: number; records: unknown[][]; gone?: string[] } & LateMaturityJson>('wallet.transactions', { ...w, txids });
+      return { height: raw.height, hash: raw.hash, maturity: raw.maturity ?? 0, late: lateMaturityOf(raw), records: parseRecords(raw.records), gone: raw.gone ?? [] };
     },
     /** At least `count` of the newest records (the overview), newest first. */
     latest: async (count: number) => {
@@ -551,16 +551,42 @@ export function newest<T extends Pick<TxRecord, 'time' | 'sortKey'>>(records: re
 }
 
 /**
+ * A longer maturity for the coinbases of blocks from a height on (eCash from block 987,840: 4032 blocks, so 4033
+ * with its own), as the host says it (Consensus::Params::CoinbaseMaturity); none on the other networks.
+ */
+export interface LateMaturity {
+  /** The first height whose coinbase needs `maturity`. */
+  height: number;
+  /** Blocks a coinbase from `height` on needs, its own included. */
+  maturity: number;
+}
+
+interface LateMaturityJson {
+  lateMaturityHeight?: number;
+  lateMaturity?: number;
+}
+
+function lateMaturityOf(raw: LateMaturityJson): LateMaturity | null {
+  return raw.lateMaturityHeight && raw.lateMaturity ? { height: raw.lateMaturityHeight, maturity: raw.lateMaturity } : null;
+}
+
+/** The blocks a coinbase of this record needs, its own included: its block's height decides. */
+export function maturityOf(r: Pick<TxRecord, 'blockHeight' | 'state'>, maturity: number, late: LateMaturity | null = null): number {
+  return late && r.state === 'c' && r.blockHeight >= late.height ? late.maturity : maturity;
+}
+
+/**
  * TransactionRecord::updateStatus, from the height of the wallet: the confirmations, the maturity and
- * whether the record counts for the balance (`maturity`: blocks a coinbase needs, its own included).
+ * whether the record counts for the balance (`maturity`: blocks a coinbase needs, its own included; `late`:
+ * the longer one of the coinbases of later blocks, if any).
  * The same record comes back when nothing changed; one the host gave no state for is kept as it is.
  */
-export function withStatus(r: TxRecord, height: number, maturity: number): TxRecord {
+export function withStatus(r: TxRecord, height: number, maturity: number, late: LateMaturity | null = null): TxRecord {
   if (r.state === null || maturity <= 0) return r;
   // A deposit the mempool dropped stays so until the host says otherwise (it is made again, or mined after all).
   if (r.state === 'd') return r.status === 'dropped' && !r.countsForBalance && r.depth === 0 ? r : { ...r, status: 'dropped', depth: 0, maturesIn: 0, countsForBalance: false };
   const depth = r.state === 'c' ? height - r.blockHeight + 1 : r.state === 'x' ? -(height - r.blockHeight + 1) : 0;
-  const toMaturity = r.coinbase ? Math.max(0, maturity - depth) : 0;
+  const toMaturity = r.coinbase ? Math.max(0, maturityOf(r, maturity, late) - depth) : 0;
   const trusted = depth >= 1 ? true : depth < 0 ? false : r.trusted;
   const countsForBalance = trusted && !(toMaturity > 0);
   let status: TxStatus;

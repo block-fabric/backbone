@@ -63,6 +63,21 @@ describe('the status of a record, from the height of the wallet (TransactionReco
     expect(withStatus(orphan, 300, MATURITY)).toMatchObject({ status: 'notaccepted', depth: 0, countsForBalance: false });
   });
 
+  it("matures a coinbase by its block's height: eCash's 4032 blocks from 987,840 on, 100 before", () => {
+    const late = { height: 987_840, maturity: 4033 };
+    const before = record('1'.repeat(64), { type: 'mined', height: 987_839, state: 'c', coinbase: true });
+    expect(withStatus(before, 987_938, MATURITY, late)).toMatchObject({ status: 'immature', depth: 100, maturesIn: 1 });
+    expect(withStatus(before, 987_939, MATURITY, late)).toMatchObject({ status: 'confirmed', depth: 101, countsForBalance: true });
+    const after = record('2'.repeat(64), { type: 'mined', height: 987_840, state: 'c', coinbase: true });
+    expect(withStatus(after, 987_940, MATURITY, late)).toMatchObject({ status: 'immature', depth: 101, maturesIn: 3932, countsForBalance: false });
+    expect(withStatus(after, 991_871, MATURITY, late)).toMatchObject({ status: 'immature', depth: 4032, maturesIn: 1 });
+    expect(withStatus(after, 991_872, MATURITY, late)).toMatchObject({ status: 'confirmed', depth: 4033, maturesIn: 0, countsForBalance: true });
+    // Without the longer maturity (the other networks), the same coinbase matures after 100.
+    expect(withStatus(after, 987_940, MATURITY)).toMatchObject({ status: 'confirmed', depth: 101 });
+    const orphan = record('3'.repeat(64), { type: 'mined', height: -1, state: 'u', coinbase: true, trusted: false });
+    expect(withStatus(orphan, 990_000, MATURITY, late)).toMatchObject({ status: 'notaccepted', depth: 0, countsForBalance: false });
+  });
+
   it('keeps what the host said of a transaction out of a block, and counts conflicts', () => {
     const mempool = record('d'.repeat(64), { height: -1, state: 'u', trusted: false, counts: false, status: 'unconfirmed', depth: 0 });
     expect(withStatus(mempool, 50, MATURITY)).toMatchObject({ status: 'unconfirmed', depth: 0, countsForBalance: false });

@@ -66,7 +66,7 @@ class Bridge;
  *   wallet.unlock        {wallet, seconds}; unlocked for so long (walletpassphrase), the passphrase typed in the host's dialog
  *   wallet.lock
  *   wallet.backup / wallet.exportWatchOnly {wallet, file}
- *   wallet.transactions  {wallet, txids? | latest?}; {height, hash, maturity, records: [...], gone?}
+ *   wallet.transactions  {wallet, txids? | latest?}; {height, hash, maturity, lateMaturityHeight?, lateMaturity?, records: [...], gone?}
  *                        (all records; those of some transactions, and the ids no longer in the wallet; the newest)
  *   wallet.balanceHistory {wallet, points?}; [[time, balance]...]
  *   wallet.transaction   {wallet, txid, idx?, address?}; the details of TransactionDesc
